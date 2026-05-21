@@ -1,0 +1,118 @@
+# ============================================================
+# Client Analytics Platform — Configuration
+# Microsoft Fabric & Power BI
+# ============================================================
+
+environment: dev   # dev | staging | prod
+
+# ── Microsoft Fabric ─────────────────────────────────────────
+fabric:
+  workspace_id: "${FABRIC_WORKSPACE_ID}"
+  lakehouse_name: "ClientAnalyticsLakehouse"
+  lakehouse_id: "${FABRIC_LAKEHOUSE_ID}"
+  onelake_path: "abfss://${FABRIC_WORKSPACE_ID}@onelake.dfs.fabric.microsoft.com/${FABRIC_LAKEHOUSE_ID}"
+  capacity_region: "eastus"
+
+# ── Azure Identity ────────────────────────────────────────────
+azure:
+  tenant_id: "${AZURE_TENANT_ID}"
+  client_id: "${AZURE_CLIENT_ID}"
+  client_secret: "${AZURE_CLIENT_SECRET}"
+  subscription_id: "${AZURE_SUBSCRIPTION_ID}"
+
+# ── Data Sources ──────────────────────────────────────────────
+sources:
+  mysql_crm:
+    type: mysql
+    host: "${MYSQL_HOST}"
+    port: 3306
+    database: "crm_prod"
+    username: "${MYSQL_USER}"
+    password: "${MYSQL_PASSWORD}"
+    tables:
+      - customers
+      - opportunities
+      - interactions
+
+  rest_api_sales:
+    type: rest_api
+    base_url: "${SALES_API_BASE_URL}"
+    auth_type: bearer
+    token: "${SALES_API_TOKEN}"
+    endpoints:
+      - path: /v2/orders
+        method: GET
+        pagination: cursor
+      - path: /v2/products
+        method: GET
+        pagination: offset
+
+  sharepoint_finance:
+    type: sharepoint
+    site_url: "${SHAREPOINT_SITE_URL}"
+    client_id: "${SP_CLIENT_ID}"
+    client_secret: "${SP_CLIENT_SECRET}"
+    file_patterns:
+      - "*.csv"
+      - "*.xlsx"
+    folder_path: "/Finance/Monthly Reports"
+
+  flat_files:
+    type: local_csv
+    input_path: "/data/raw/imports"
+    archive_path: "/data/raw/archive"
+    encoding: utf-8
+    delimiter: ","
+
+# ── OneLake Paths (Medallion Architecture) ────────────────────
+onelake:
+  bronze:
+    path: "Tables/bronze"
+    format: delta
+    partition_by: ["ingestion_date"]
+  silver:
+    path: "Tables/silver"
+    format: delta
+    partition_by: ["domain", "ingestion_date"]
+  gold:
+    path: "Tables/gold"
+    format: delta
+    partition_by: ["reporting_month"]
+
+# ── Data Quality ──────────────────────────────────────────────
+data_quality:
+  schema_validation: true
+  null_threshold_pct: 5.0          # fail if >5% nulls on critical columns
+  duplicate_check: true
+  freshness_sla_hours: 24
+  alert_on_breach: true
+  alert_email: "aniketmalpure23@gmail.com"
+
+# ── Power BI ─────────────────────────────────────────────────
+power_bi:
+  dataset_id: "${PBI_DATASET_ID}"
+  workspace_id: "${FABRIC_WORKSPACE_ID}"
+  refresh_schedule: "0 6 * * *"    # 6 AM daily
+  incremental_refresh: true
+  incremental_range_days: 30
+
+# ── AI Copilot ────────────────────────────────────────────────
+ai_copilot:
+  azure_openai_endpoint: "${AOAI_ENDPOINT}"
+  azure_openai_key: "${AOAI_KEY}"
+  deployment_name: "gpt-4o"
+  max_tokens: 1000
+  temperature: 0.0
+  nl_to_sql_enabled: true
+  insight_generation_enabled: true
+  reporting_turnaround_target_minutes: 10
+
+# ── Monitoring ────────────────────────────────────────────────
+monitoring:
+  prometheus_port: 9090
+  log_level: INFO
+  pipeline_sla_minutes: 60
+  alert_channels:
+    - email
+    - teams_webhook
+  teams_webhook_url: "${TEAMS_WEBHOOK_URL}"

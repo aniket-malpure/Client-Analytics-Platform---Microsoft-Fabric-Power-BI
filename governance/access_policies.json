@@ -1,0 +1,126 @@
+{
+  "access_policies": {
+    "platform": "Microsoft Fabric OneLake + Power BI",
+    "governance_framework": "Microsoft Purview",
+    "version": "1.0",
+    "last_reviewed": "2025-08-01",
+    "review_frequency_days": 90
+  },
+  "sensitivity_labels": {
+    "Confidential": {
+      "layers": ["bronze", "silver"],
+      "description": "Contains raw PII — access restricted to data engineering and data stewards",
+      "purview_label_id": "label-confidential-001",
+      "encryption": true,
+      "external_sharing": false
+    },
+    "Internal": {
+      "layers": ["gold"],
+      "description": "Aggregated data suitable for internal business users and Power BI reports",
+      "purview_label_id": "label-internal-001",
+      "encryption": false,
+      "external_sharing": false
+    },
+    "General": {
+      "layers": ["gold._dq_reports"],
+      "description": "Pipeline observability data — accessible to all internal teams",
+      "purview_label_id": "label-general-001",
+      "encryption": false,
+      "external_sharing": false
+    }
+  },
+  "roles": [
+    {
+      "role": "DataEngineer",
+      "description": "Full read/write access to all medallion layers for pipeline development",
+      "permissions": {
+        "bronze": ["read", "write", "delete"],
+        "silver": ["read", "write", "delete"],
+        "gold":   ["read", "write", "delete"]
+      },
+      "fabric_role": "Contributor",
+      "pii_access": true,
+      "assigned_groups": ["sg-data-engineering"]
+    },
+    {
+      "role": "DataSteward",
+      "description": "Read access to all layers for governance, cataloging, and DQ review",
+      "permissions": {
+        "bronze": ["read"],
+        "silver": ["read"],
+        "gold":   ["read", "write"]
+      },
+      "fabric_role": "Contributor",
+      "pii_access": true,
+      "assigned_groups": ["sg-data-governance"]
+    },
+    {
+      "role": "BusinessAnalyst",
+      "description": "Read-only access to Gold layer and Power BI semantic model",
+      "permissions": {
+        "bronze": [],
+        "silver": [],
+        "gold":   ["read"]
+      },
+      "fabric_role": "Viewer",
+      "pii_access": false,
+      "pii_masking": {
+        "columns": ["email", "full_name", "phone"],
+        "strategy": "hash"
+      },
+      "assigned_groups": ["sg-business-analysts"]
+    },
+    {
+      "role": "ExecutiveViewer",
+      "description": "Read-only Power BI report access — no direct lake access",
+      "permissions": {
+        "bronze": [],
+        "silver": [],
+        "gold":   []
+      },
+      "fabric_role": "Viewer",
+      "pii_access": false,
+      "power_bi_only": true,
+      "allowed_reports": ["Executive KPI Dashboard"],
+      "assigned_groups": ["sg-leadership"]
+    },
+    {
+      "role": "ServicePrincipal_Pipeline",
+      "description": "Service principal used by Fabric Data Pipelines and Notebooks",
+      "permissions": {
+        "bronze": ["read", "write"],
+        "silver": ["read", "write"],
+        "gold":   ["read", "write"]
+      },
+      "fabric_role": "Contributor",
+      "pii_access": true,
+      "type": "service_principal",
+      "client_id_env": "AZURE_CLIENT_ID"
+    }
+  ],
+  "column_level_security": {
+    "applies_to": ["gold.dim_customer"],
+    "restricted_columns": ["email", "full_name", "phone"],
+    "restricted_to_roles": ["DataEngineer", "DataSteward", "ServicePrincipal_Pipeline"],
+    "masking_for_other_roles": "SHA256 hash"
+  },
+  "row_level_security": {
+    "fact_orders": {
+      "description": "Regional managers see only their region's orders",
+      "filter_column": "region",
+      "mapped_via": "Power BI RLS role membership"
+    }
+  },
+  "audit_logging": {
+    "enabled": true,
+    "log_destination": "Microsoft Purview Audit",
+    "events_logged": [
+      "data_read",
+      "data_write",
+      "permission_change",
+      "export_to_excel",
+      "schema_change"
+    ],
+    "retention_days": 365
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "catalog": {
+    "name": "ClientAnalyticsPlatform Data Catalog",
+    "version": "1.0",
+    "last_updated": "2025-08-01",
+    "owner": "Aniket Malpure",
+    "platform": "Microsoft Fabric OneLake"
+  },
+  "domains": [
+    {
+      "name": "Customer",
+      "description": "All customer-related data assets from CRM and order history",
+      "steward": "CRM Analytics Team",
+      "tables": [
+        {
+          "id": "gold.dim_customer",
+          "layer": "gold",
+          "description": "Enriched customer dimension with lifetime value, segment, and at-risk flags",
+          "sensitivity": "Confidential",
+          "pii_columns": ["email", "full_name", "phone"],
+          "business_owner": "Head of Customer Success",
+          "refresh_frequency": "Daily 06:00 UTC",
+          "sla_hours": 24,
+          "columns": [
+            {"name": "customer_id",        "type": "BIGINT",  "description": "Unique customer surrogate key", "is_pk": true},
+            {"name": "email",              "type": "STRING",  "description": "Customer email address (PII — masked in non-prod)", "pii": true},
+            {"name": "full_name",          "type": "STRING",  "description": "Customer full name (PII)", "pii": true},
+            {"name": "customer_segment",   "type": "STRING",  "description": "Revenue-based segment: Platinum | Gold | Silver | Bronze"},
+            {"name": "lifetime_value",     "type": "DECIMAL", "description": "Total net revenue from completed orders (USD)"},
+            {"name": "is_at_risk",         "type": "BOOLEAN", "description": "True if customer is active but has not ordered in 90+ days"},
+            {"name": "days_since_last_order","type": "INT",   "description": "Days elapsed since most recent completed order"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Revenue",
+      "description": "Order and revenue analytics across all customer segments and regions",
+      "steward": "Revenue Analytics Team",
+      "tables": [
+        {
+          "id": "gold.fact_orders",
+          "layer": "gold",
+          "description": "Conformed order fact table — grain: one row per order line",
+          "sensitivity": "Internal",
+          "refresh_frequency": "Daily 06:00 UTC",
+          "sla_hours": 24,
+          "columns": [
+            {"name": "order_id",     "type": "STRING",  "description": "Unique order identifier from Sales API"},
+            {"name": "customer_id",  "type": "BIGINT",  "description": "FK → gold.dim_customer"},
+            {"name": "product_id",   "type": "STRING",  "description": "FK → gold.dim_product"},
+            {"name": "date_key",     "type": "INT",     "description": "FK → gold.dim_date (YYYYMMDD format)"},
+            {"name": "net_revenue",  "type": "DECIMAL", "description": "Revenue after discounts (USD)"},
+            {"name": "is_completed", "type": "BOOLEAN", "description": "True for shipped or delivered orders"}
+          ]
+        },
+        {
+          "id": "gold.fact_revenue_monthly",
+          "layer": "gold",
+          "description": "Pre-aggregated monthly revenue rollup — optimized for Power BI Import mode",
+          "sensitivity": "Internal",
+          "refresh_frequency": "Daily 06:30 UTC",
+          "sla_hours": 24,
+          "power_bi_mode": "Import",
+          "columns": [
+            {"name": "reporting_month",    "type": "STRING",  "description": "Partition key — format: yyyy-MM"},
+            {"name": "customer_segment",   "type": "STRING",  "description": "Customer segment for this revenue slice"},
+            {"name": "total_net_revenue",  "type": "DECIMAL", "description": "Sum of net_revenue for the month and segment"},
+            {"name": "active_customers",   "type": "BIGINT",  "description": "Count of distinct customers with orders this month"},
+            {"name": "revenue_per_customer","type": "DECIMAL","description": "total_net_revenue / active_customers"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Pipeline Observability",
+      "description": "Data quality check results and pipeline run metadata",
+      "steward": "Data Engineering Team",
+      "tables": [
+        {
+          "id": "gold._dq_reports__dq_results",
+          "layer": "gold",
+          "description": "Daily DQ check results — Power BI pipeline monitoring dashboard source",
+          "sensitivity": "Internal",
+          "refresh_frequency": "Post every pipeline run",
+          "columns": [
+            {"name": "rule",       "type": "STRING",  "description": "DQ rule name (e.g. completeness::null_threshold)"},
+            {"name": "passed",     "type": "BOOLEAN", "description": "True if the check passed"},
+            {"name": "severity",   "type": "STRING",  "description": "error | warning | info"},
+            {"name": "details",    "type": "STRING",  "description": "Human-readable check result details"},
+            {"name": "checked_at", "type": "STRING",  "description": "ISO-8601 UTC timestamp of check execution"}
+          ]
+        }
+      ]
+    }
+  ],
+  "glossary": [
+    {"term": "Lifetime Value (LTV)", "definition": "Total net revenue from all completed orders for a customer"},
+    {"term": "At-Risk Customer",     "definition": "An active customer who has not placed any order in the past 90 days"},
+    {"term": "Net Revenue",          "definition": "Gross order value minus applied discounts"},
+    {"term": "Reporting Month",      "definition": "Calendar month in yyyy-MM format used as partition key across Gold tables"},
+    {"term": "Customer Segment",     "definition": "LTV-based tier: Platinum (≥$50K), Gold (≥$10K), Silver (≥$1K), Bronze (<$1K)"},
+    {"term": "Fiscal Quarter",       "definition": "Company fiscal quarter starting April — FQ1=Apr-Jun, FQ2=Jul-Sep, FQ3=Oct-Dec, FQ4=Jan-Mar"}
+  ]
+}

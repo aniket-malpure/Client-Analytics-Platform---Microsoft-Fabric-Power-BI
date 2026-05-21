@@ -1,0 +1,286 @@
+// =============================================================
+// measures.dax
+// Power BI DAX Measures — Client Analytics Platform
+// Semantic Model: ClientAnalyticsSemanticModel
+// Target tables: fact_orders, fact_revenue_monthly, dim_customer
+//
+// Sections:
+//   1. Revenue KPIs
+//   2. Customer KPIs
+//   3. Product KPIs
+//   4. Time Intelligence (MoM, QoQ, YoY)
+//   5. Forecast / Predictive
+//   6. Data Quality Monitoring
+// =============================================================
+
+
+// ─────────────────────────────────────────────────────────────
+// 1. REVENUE KPIs
+// ─────────────────────────────────────────────────────────────
+
+[Total Net Revenue] =
+SUM ( fact_orders[net_revenue] )
+
+[Total Gross Revenue] =
+SUM ( fact_orders[line_total] )
+
+[Total Discount Amount] =
+SUM ( fact_orders[discount_amount] )
+
+[Discount Rate %] =
+DIVIDE (
+    [Total Discount Amount],
+    [Total Gross Revenue],
+    0
+)
+
+[Avg Order Value] =
+AVERAGE ( fact_orders[net_revenue] )
+
+[Revenue per Customer] =
+DIVIDE (
+    [Total Net Revenue],
+    [Active Customers],
+    0
+)
+
+[Revenue Target] =
+// Placeholder — connect to a targets table or parameter
+VAR _base = [Total Net Revenue]
+RETURN
+    _base * 1.10        -- 10% growth target
+
+[Revenue vs Target %] =
+DIVIDE ( [Total Net Revenue], [Revenue Target], 0 )
+
+[Revenue Attainment Label] =
+IF (
+    [Revenue vs Target %] >= 1,
+    "✅ On Track",
+    IF ( [Revenue vs Target %] >= 0.85, "⚠️ At Risk", "❌ Behind" )
+)
+
+
+// ─────────────────────────────────────────────────────────────
+// 2. CUSTOMER KPIs
+// ─────────────────────────────────────────────────────────────
+
+[Total Customers] =
+DISTINCTCOUNT ( dim_customer[customer_id] )
+
+[Active Customers] =
+CALCULATE (
+    DISTINCTCOUNT ( dim_customer[customer_id] ),
+    dim_customer[is_active] = TRUE
+)
+
+[At-Risk Customers] =
+CALCULATE (
+    DISTINCTCOUNT ( dim_customer[customer_id] ),
+    dim_customer[is_at_risk] = TRUE
+)
+
+[At-Risk Rate %] =
+DIVIDE ( [At-Risk Customers], [Active Customers], 0 )
+
+[New Customers MTD] =
+CALCULATE (
+    DISTINCTCOUNT ( dim_customer[customer_id] ),
+    DATESMTD ( dim_date[full_date] ),
+    dim_customer[total_orders] = 1
+)
+
+[Customer Lifetime Value (Avg)] =
+AVERAGE ( dim_customer[lifetime_value] )
+
+[Customer Churn Rate %] =
+CALCULATE (
+    DIVIDE (
+        COUNTROWS ( FILTER ( dim_customer, dim_customer[status] = "churned" ) ),
+        [Total Customers],
+        0
+    )
+)
+
+[Platinum Customer Count] =
+CALCULATE (
+    DISTINCTCOUNT ( dim_customer[customer_id] ),
+    dim_customer[customer_segment] = "Platinum"
+)
+
+[Platinum Revenue Share %] =
+VAR _platinumRevenue =
+    CALCULATE (
+        [Total Net Revenue],
+        dim_customer[customer_segment] = "Platinum"
+    )
+RETURN
+    DIVIDE ( _platinumRevenue, [Total Net Revenue], 0 )
+
+
+// ─────────────────────────────────────────────────────────────
+// 3. PRODUCT KPIs
+// ─────────────────────────────────────────────────────────────
+
+[Total Units Sold] =
+SUM ( fact_orders[quantity] )
+
+[Total Orders] =
+COUNTROWS ( fact_orders )
+
+[Completed Orders] =
+CALCULATE (
+    COUNTROWS ( fact_orders ),
+    fact_orders[is_completed] = TRUE
+)
+
+[Order Completion Rate %] =
+DIVIDE ( [Completed Orders], [Total Orders], 0 )
+
+[Top Product Revenue] =
+MAXX (
+    VALUES ( dim_product[product_name] ),
+    CALCULATE ( [Total Net Revenue] )
+)
+
+
+// ─────────────────────────────────────────────────────────────
+// 4. TIME INTELLIGENCE
+// ─────────────────────────────────────────────────────────────
+
+[Revenue MTD] =
+CALCULATE (
+    [Total Net Revenue],
+    DATESMTD ( dim_date[full_date] )
+)
+
+[Revenue QTD] =
+CALCULATE (
+    [Total Net Revenue],
+    DATESQTD ( dim_date[full_date] )
+)
+
+[Revenue YTD] =
+CALCULATE (
+    [Total Net Revenue],
+    DATESYTD ( dim_date[full_date] )
+)
+
+[Revenue PM] =
+CALCULATE (
+    [Total Net Revenue],
+    PREVIOUSMONTH ( dim_date[full_date] )
+)
+
+[Revenue MoM Change] =
+[Total Net Revenue] - [Revenue PM]
+
+[Revenue MoM Change %] =
+DIVIDE ( [Revenue MoM Change], [Revenue PM], BLANK() )
+
+[Revenue MoM Label] =
+VAR _pct = [Revenue MoM Change %]
+RETURN
+    IF (
+        ISBLANK( _pct ),
+        "N/A",
+        FORMAT( _pct, "+0.0%;-0.0%;0.0%" )
+    )
+
+[Revenue PQ] =
+CALCULATE (
+    [Total Net Revenue],
+    PREVIOUSQUARTER ( dim_date[full_date] )
+)
+
+[Revenue QoQ Change %] =
+DIVIDE ( [Total Net Revenue] - [Revenue PQ], [Revenue PQ], BLANK() )
+
+[Revenue PY] =
+CALCULATE (
+    [Total Net Revenue],
+    SAMEPERIODLASTYEAR ( dim_date[full_date] )
+)
+
+[Revenue YoY Change %] =
+DIVIDE ( [Total Net Revenue] - [Revenue PY], [Revenue PY], BLANK() )
+
+[Rolling 3M Revenue] =
+CALCULATE (
+    [Total Net Revenue],
+    DATESINPERIOD (
+        dim_date[full_date],
+        LASTDATE ( dim_date[full_date] ),
+        -3,
+        MONTH
+    )
+)
+
+[Rolling 12M Revenue] =
+CALCULATE (
+    [Total Net Revenue],
+    DATESINPERIOD (
+        dim_date[full_date],
+        LASTDATE ( dim_date[full_date] ),
+        -12,
+        MONTH
+    )
+)
+
+
+// ─────────────────────────────────────────────────────────────
+// 5. FORECAST / PREDICTIVE
+// ─────────────────────────────────────────────────────────────
+
+// Simple linear projection based on trailing 3-month trend
+[Projected Revenue Next Month] =
+VAR _trailing3 = [Rolling 3M Revenue]
+VAR _trailing6 =
+    CALCULATE (
+        [Total Net Revenue],
+        DATESINPERIOD ( dim_date[full_date], LASTDATE( dim_date[full_date] ), -6, MONTH )
+    )
+VAR _avg3 = _trailing3 / 3
+VAR _avg6 = _trailing6 / 6
+VAR _trend = DIVIDE( _avg3 - _avg6, _avg6, 0 )
+RETURN
+    _avg3 * ( 1 + _trend )
+
+[Days Until Month End] =
+VAR _today = TODAY()
+VAR _monthEnd = EOMONTH( _today, 0 )
+RETURN
+    DATEDIFF( _today, _monthEnd, DAY )
+
+[Projected Revenue EOM (Linear)] =
+VAR _mtd    = [Revenue MTD]
+VAR _daysIn = DAY( TODAY() )
+VAR _daysTotal = DAY( EOMONTH( TODAY(), 0 ) )
+RETURN
+    DIVIDE( _mtd, _daysIn, 0 ) * _daysTotal
+
+
+// ─────────────────────────────────────────────────────────────
+// 6. DATA QUALITY MONITORING
+// ─────────────────────────────────────────────────────────────
+
+[DQ Check Pass Rate %] =
+VAR _total  = COUNTROWS ( _dq_reports__dq_results )
+VAR _passed = CALCULATE ( COUNTROWS ( _dq_reports__dq_results ), _dq_reports__dq_results[passed] = TRUE )
+RETURN
+    DIVIDE ( _passed, _total, 0 )
+
+[DQ Failed Errors Today] =
+CALCULATE (
+    COUNTROWS ( _dq_reports__dq_results ),
+    _dq_reports__dq_results[passed] = FALSE,
+    _dq_reports__dq_results[severity] = "error",
+    DATESBETWEEN ( dim_date[full_date], TODAY(), TODAY() )
+)
+
+[Pipeline Health Status] =
+IF (
+    [DQ Failed Errors Today] = 0,
+    "🟢 Healthy",
+    IF ( [DQ Failed Errors Today] <= 2, "🟡 Degraded", "🔴 Critical" )
+)

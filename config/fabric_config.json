@@ -1,0 +1,111 @@
+{
+  "fabric_workspace": {
+    "name": "ClientAnalyticsPlatform",
+    "description": "Microsoft Fabric workspace for multi-source client analytics ELT and Power BI reporting",
+    "capacity_sku": "F64",
+    "region": "East US",
+    "items": {
+      "lakehouses": [
+        {
+          "name": "ClientAnalyticsLakehouse",
+          "description": "Primary OneLake lakehouse — Bronze/Silver/Gold medallion layers",
+          "schemas": ["bronze", "silver", "gold"]
+        }
+      ],
+      "data_pipelines": [
+        {
+          "name": "pl_ingest_crm_mysql",
+          "description": "Ingest CRM MySQL → Bronze OneLake",
+          "schedule": "0 2 * * *",
+          "source": "mysql_crm",
+          "sink": "bronze"
+        },
+        {
+          "name": "pl_ingest_sales_api",
+          "description": "Ingest Sales REST API → Bronze OneLake",
+          "schedule": "0 3 * * *",
+          "source": "rest_api_sales",
+          "sink": "bronze"
+        },
+        {
+          "name": "pl_ingest_finance_sharepoint",
+          "description": "Ingest Finance SharePoint files → Bronze OneLake",
+          "schedule": "0 4 * * *",
+          "source": "sharepoint_finance",
+          "sink": "bronze"
+        },
+        {
+          "name": "pl_transform_bronze_to_silver",
+          "description": "Cleanse and standardize Bronze → Silver",
+          "schedule": "0 5 * * *",
+          "trigger_after": ["pl_ingest_crm_mysql", "pl_ingest_sales_api", "pl_ingest_finance_sharepoint"]
+        },
+        {
+          "name": "pl_transform_silver_to_gold",
+          "description": "Aggregate and model Silver → Gold for reporting",
+          "schedule": "0 5 30 * * *",
+          "trigger_after": ["pl_transform_bronze_to_silver"]
+        }
+      ],
+      "notebooks": [
+        {
+          "name": "nb_bronze_to_silver",
+          "description": "PySpark notebook: Bronze → Silver transformation logic",
+          "default_lakehouse": "ClientAnalyticsLakehouse"
+        },
+        {
+          "name": "nb_silver_to_gold",
+          "description": "PySpark notebook: Silver → Gold aggregation and dimensional modeling",
+          "default_lakehouse": "ClientAnalyticsLakehouse"
+        },
+        {
+          "name": "nb_data_quality",
+          "description": "Data quality checks and SLA monitoring",
+          "default_lakehouse": "ClientAnalyticsLakehouse"
+        },
+        {
+          "name": "nb_ai_copilot_insights",
+          "description": "AI Copilot insight generation and NL-to-SQL orchestration",
+          "default_lakehouse": "ClientAnalyticsLakehouse"
+        }
+      ],
+      "semantic_models": [
+        {
+          "name": "ClientAnalyticsSemanticModel",
+          "description": "Unified semantic model over Gold layer for Power BI reports",
+          "tables": ["dim_customer", "dim_product", "dim_date", "fact_orders", "fact_interactions"],
+          "incremental_refresh": true,
+          "copilot_enabled": true
+        }
+      ],
+      "reports": [
+        {
+          "name": "Executive KPI Dashboard",
+          "type": "power_bi_report",
+          "pages": ["Revenue Overview", "Customer Trends", "Product Performance", "Forecast"]
+        },
+        {
+          "name": "Operations Analytics",
+          "type": "power_bi_report",
+          "pages": ["Order Pipeline", "Fulfillment SLAs", "Cost Analysis"]
+        }
+      ]
+    }
+  },
+  "governance": {
+    "sensitivity_labels": {
+      "bronze": "Confidential",
+      "silver": "Confidential",
+      "gold": "General"
+    },
+    "purview_integration": true,
+    "data_lineage_tracking": true,
+    "access_review_frequency_days": 90
+  },
+  "monitoring": {
+    "fabric_monitoring_hub": true,
+    "alert_on_pipeline_failure": true,
+    "alert_on_refresh_failure": true,
+    "capacity_utilization_alert_pct": 85
+  }
+}
